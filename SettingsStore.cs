@@ -81,10 +81,27 @@ namespace CommStudio
                 settings.WindowHeight = 720;
             }
 
-            if (settings.LogFontSize < 7F || settings.LogFontSize > 24F)
+            if (!ValidFontSize(settings.LogFontSize, 24F))
             {
                 settings.LogFontSize = 9.5F;
             }
+            if (!ValidFontSize(settings.CommandFontSize, 24F)) settings.CommandFontSize = 10F;
+            if (!ValidFontSize(settings.InterfaceFontSize, 14F)) settings.InterfaceFontSize = 9F;
+            if (!ValidFontSize(settings.MqttInfoFontSize, 24F)) settings.MqttInfoFontSize = 9F;
+            // Missing means an older settings file; an empty list means the user deleted every profile.
+            if (settings.AppearanceProfiles == null) settings.AppearanceProfiles = AppearanceProfile.CreateDefaults();
+            var profileNames = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            settings.AppearanceProfiles.RemoveAll(delegate(AppearanceProfile profile)
+            {
+                if (profile == null || String.IsNullOrWhiteSpace(profile.Name)) return true;
+                profile.Name = profile.Name.Trim();
+                if (profile.Name.Length > 60 || !profileNames.Add(profile.Name)) return true;
+                if (!ValidFontSize(profile.LogFontSize, 24F)) profile.LogFontSize = 9.5F;
+                if (!ValidFontSize(profile.CommandFontSize, 24F)) profile.CommandFontSize = 10F;
+                if (!ValidFontSize(profile.InterfaceFontSize, 14F)) profile.InterfaceFontSize = 9F;
+                if (!ValidFontSize(profile.MqttInfoFontSize, 24F)) profile.MqttInfoFontSize = 9F;
+                return false;
+            });
 
             if (settings.CommandPanelHeight < 120)
             {
@@ -115,6 +132,9 @@ namespace CommStudio
 
             return settings;
         }
+
+        private static bool ValidFontSize(float size, float maximum)
+        { return !Single.IsNaN(size) && !Single.IsInfinity(size) && size >= 7F && size <= maximum; }
 
         private static AppSettings CreateDefaults()
         {

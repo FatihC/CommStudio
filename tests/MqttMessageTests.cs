@@ -27,6 +27,9 @@ internal static class MqttMessageTests
             CheckQueries();
             CheckHistoryStore(path + ".journal-test");
             CheckLog();
+            CheckIgnoreRules();
+            CheckIgnoreSelection();
+            CheckLogScrollingAndHeight();
             using (Form host = new Form { Size = new Size(1000, 720), ShowInTaskbar = false,
                 StartPosition = FormStartPosition.Manual, Location = new Point(-2000, -2000) })
             using (MqttWorkspaceControl workspace = new MqttWorkspaceControl(new MqttProfilesControl(path + ".profiles"), path))
@@ -60,6 +63,13 @@ internal static class MqttMessageTests
                 Assert(message.Text == "Updated", "deleting a record preserves editor text");
                 CheckJson();
                 CheckPublishFormatting(workspace);
+                TextBox ignoreInput = (TextBox)Field(workspace, "ignoreRule");
+                ignoreInput.Text = "device.serialNumber: 111111";
+                Invoke(workspace, "AddIgnoreRule");
+                Assert(((ListBox)Field(workspace, "ignoreRules")).Items.Count == 1, "ignore UI adds a structured rule");
+                ignoreInput.Text = "plain text";
+                Invoke(workspace, "AddIgnoreRule");
+                Assert(((ListBox)Field(workspace, "ignoreRules")).Items.Count == 1, "ignore UI rejects free text");
                 CheckConnectionWorkspace(host, workspace, path);
                 host.Size = new Size(760, 480); Application.DoEvents();
                 Assert(message.RectangleToScreen(message.ClientRectangle).Bottom <= host.RectangleToScreen(host.ClientRectangle).Bottom,
@@ -80,6 +90,171 @@ internal static class MqttMessageTests
             if (File.Exists(path)) File.Delete(path); if (File.Exists(path + ".profiles")) File.Delete(path + ".profiles");
             foreach (string directory in new[] { path + ".history", path + ".journal-test" })
                 if (Directory.Exists(directory)) { foreach (string file in Directory.GetFiles(directory)) File.Delete(file); Directory.Delete(directory); }
+        }
+    }
+
+    private static void CheckIgnoreRules()
+    {
+        using (MqttLogControl log = new MqttLogControl())
+        {
+            int saved = 0;
+            log.SaveChange = delegate(string operation, MqttLogEntry entry) { if (operation == "add") saved++; return true; };
+            log.AddEntry("RX", "/a", Encoding.UTF8.GetBytes("{\"device\":{\"serialNumber\":\"111111\"}}"), 0, false);
+            log.AddEntry("TX", "/b", Encoding.UTF8.GetBytes("{\"device\":{\"serialNumber\":222222}}"), 0, false);
+            log.SetIgnoreRules(new[] { "device.serialNumber: 111111" });
+            Assert(log.VisibleEntries.Count == 1 && log.Entries.Count == 2, "ignore hides existing messages without removing history");
+            log.AddEntry("TX", "/c", Encoding.UTF8.GetBytes("{\"device\":{\"serialNumber\":111111}}"), 0, false);
+            Assert(saved == 3 && log.Entries.Count == 3 && log.VisibleEntries.Count == 1, "ignored incoming messages are still saved");
+            log.SetIgnoreRules(new[] { "device.serialNumber: 111111", "topic: /b" });
+            Assert(log.VisibleEntries.Count == 0, "any matching ignore rule hides a message");
+            log.AddEntry("SYS", "/b", Encoding.UTF8.GetBytes("status"), 0, false);
+            Assert(log.VisibleEntries.Count == 1, "ignore does not hide diagnostic entries");
+            log.SetIgnoreRules(new string[0]);
+            Assert(log.VisibleEntries.Count == 4 && saved == 4, "removing rules restores messages without rewriting history");
+            log.SetFilter("topic: /a");
+            log.SetIgnoreRules(new[] { "device.serialNumber: 111111" });
+            Assert(log.VisibleEntries.Count == 0, "ignore combines with the display filter");
+            log.SetIgnoreRules(new string[0]);
+            Assert(log.VisibleEntries.Count == 1, "removing ignore preserves the display filter");
+            foreach (string bad in new[] { "", "111111", "device.serialNumber:" })
+            {
+                bool rejected = false;
+                try { log.SetIgnoreRules(new[] { bad }); } catch (FormatException) { rejected = true; }
+                Assert(rejected && log.VisibleEntries.Count == 1, "invalid rules leave the view unchanged");
+            }
+        }
+        string path = Path.GetFullPath("tests/bin/ignore-profile-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            MqttProfile profile = MqttProfile.CreateNew();
+            profile.IgnoreRules = new List<string> { "device.serialNumber: 111111" };
+            MqttProfile copy = profile.Copy(); copy.IgnoreRules.Clear();
+            Assert(profile.IgnoreRules.Count == 1, "profile copies own their ignore rules");
+            MqttProfileStore.Save(path, new List<MqttProfile> { profile });
+            Assert(MqttProfileStore.Load(path)[0].IgnoreRules[0] == profile.IgnoreRules[0], "ignore rules persist with the connection profile");
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    private static void CheckIgnoreSelection()
+    {
+        string path = Path.GetFullPath("tests/bin/ignore-selection-" + Guid.NewGuid().ToString("N") + ".json");
+        string longRule = "topic: /devices/very-long-topic-name/telemetry/last-character-Z";
+        MqttProfile first = MqttProfile.CreateNew(); first.Name = "First";
+        first.IgnoreRules = new List<string> { longRule };
+        MqttProfile second = MqttProfile.CreateNew(); second.Name = "Second";
+        second.IgnoreRules = new List<string> { "topic: /other" };
+        try
+        {
+            MqttProfileStore.Save(path, new List<MqttProfile> { first, second });
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"DisabledIgnoreRules\":[],", ""));
+            using (MqttProfilesControl profiles = new MqttProfilesControl(path))
+            using (MqttWorkspaceControl workspace = new MqttWorkspaceControl(profiles, path + ".messages"))
+            using (Form host = new Form { Size = new Size(1000, 720), ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual, Location = new Point(-2000, -2000) })
+            {
+                host.Controls.Add(workspace); host.Show(); Application.DoEvents();
+                ComboBox selector = (ComboBox)Field(profiles, "profileSelector");
+                selector.SelectedIndex = 1;
+                CheckedListBox list = (CheckedListBox)Field(workspace, "ignoreRules");
+                MqttLogControl log = (MqttLogControl)Field(workspace, "mqttLog");
+                Assert(list.GetItemChecked(0), "legacy rules start checked");
+                Assert(list.GetItemRectangle(0).Height == list.ItemHeight && list.ItemHeight >= list.Font.Height + 8,
+                    "ignore rows have extra vertical space");
+                int clickY = list.GetItemRectangle(0).Top + list.ItemHeight / 2;
+                IntPtr textClick = new IntPtr((clickY << 16) | 50);
+                for (int click = 0; click < 2; click++)
+                {
+                    SendMessage(list.Handle, 0x0201, new IntPtr(1), textClick);
+                    SendMessage(list.Handle, 0x0202, IntPtr.Zero, textClick);
+                }
+                Assert(list.SelectedIndex == 0 && list.GetItemChecked(0), "single text clicks select without toggling");
+                SendMessage(list.Handle, 0x0203, new IntPtr(1), textClick);
+                SendMessage(list.Handle, 0x0202, IntPtr.Zero, textClick);
+                Assert(!list.GetItemChecked(0), "double-clicking text toggles the checkbox once");
+                IntPtr checkboxClick = new IntPtr((clickY << 16) | 7);
+                SendMessage(list.Handle, 0x0201, new IntPtr(1), checkboxClick);
+                SendMessage(list.Handle, 0x0202, IntPtr.Zero, checkboxClick);
+                Assert(list.GetItemChecked(0), "clicking the checkbox toggles it");
+                list.SetItemChecked(0, true);
+                log.AddEntry("RX", longRule.Substring(7), Encoding.UTF8.GetBytes("{}"), 0, false);
+                Assert(log.VisibleEntries.Count == 0, "checked UI rule hides matching messages");
+                list.SetItemChecked(0, false);
+                Assert(list.Items.Count == 1 && log.VisibleEntries.Count == 1, "unchecking keeps the rule and restores matching history immediately");
+                log.AddEntry("RX", longRule.Substring(7), Encoding.UTF8.GetBytes("{}"), 0, false);
+                Assert(log.VisibleEntries.Count == 2, "unchecked rules also allow incoming messages");
+                Assert(MqttProfileStore.Load(path)[0].DisabledIgnoreRules.Contains(longRule), "checkbox changes persist immediately");
+                using (FileStream locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    list.SetItemChecked(0, true);
+                    Assert(!list.GetItemChecked(0) && log.VisibleEntries.Count == 2, "failed save restores the checkbox and leaves filtering unchanged");
+                }
+                list.SetItemChecked(0, true);
+                Assert(log.VisibleEntries.Count == 0, "rechecking hides matching messages immediately");
+                list.SetItemChecked(0, false);
+                selector.SelectedIndex = 2;
+                Assert(list.GetItemChecked(0), "another profile keeps independent enabled rules");
+                selector.SelectedIndex = 1;
+                Assert(!list.GetItemChecked(0), "profile switching restores unchecked rules");
+                MqttProfile copy = MqttProfileStore.Load(path)[0];
+                MqttProfile clone = copy.Copy(); clone.DisabledIgnoreRules.Clear();
+                Assert(copy.DisabledIgnoreRules.Count == 1, "profile copies own their checkbox states");
+
+                int originalExtent = list.HorizontalExtent;
+                using (Font largeFont = new Font(list.Font.FontFamily, 16F))
+                {
+                    Font originalFont = list.Font;
+                    list.Font = largeFont;
+                    Assert(list.HorizontalExtent > originalExtent, "scroll extent follows font changes");
+                    Assert(list.HorizontalExtent > TextRenderer.MeasureText(longRule, list.Font).Width + list.ItemHeight,
+                        "scroll extent includes checkbox and trailing text space");
+                    SendMessage(list.Handle, 0x114, new IntPtr(7), IntPtr.Zero); // WM_HSCROLL / SB_RIGHT
+                    Application.DoEvents();
+                    bool checkedBeforeScrollClick = list.GetItemChecked(0);
+                    IntPtr scrolledTextClick = new IntPtr(((list.ItemHeight / 2) << 16) | 7);
+                    SendMessage(list.Handle, 0x0201, new IntPtr(1), scrolledTextClick);
+                    SendMessage(list.Handle, 0x0202, IntPtr.Zero, scrolledTextClick);
+                    Assert(list.GetItemChecked(0) == checkedBeforeScrollClick,
+                        "clicking text at the left edge after horizontal scrolling does not toggle");
+                    SendMessage(list.Handle, 0x0203, new IntPtr(1), scrolledTextClick);
+                    SendMessage(list.Handle, 0x0202, IntPtr.Zero, scrolledTextClick);
+                    Assert(list.GetItemChecked(0) != checkedBeforeScrollClick,
+                        "double-clicking horizontally scrolled text toggles the checkbox");
+                    list.SetItemChecked(0, checkedBeforeScrollClick);
+                    using (Bitmap bitmap = new Bitmap(list.Width, list.Height))
+                    { list.DrawToBitmap(bitmap, list.ClientRectangle); bitmap.Save("tests/bin/ignore-scroll-right.png"); }
+                    list.Font = originalFont;
+                }
+                selector.SelectedIndex = 0;
+                TextBox input = (TextBox)Field(workspace, "ignoreRule");
+                input.Text = "topic: /draft"; Invoke(workspace, "AddIgnoreRule");
+                Assert(list.GetItemChecked(0), "new rules start enabled");
+                list.SetItemChecked(0, false);
+                Dictionary<string, Control> fields = (Dictionary<string, Control>)Field(profiles, "fields");
+                fields["Name"].Text = "Draft"; fields["Host"].Text = "localhost";
+                Invoke(profiles, "SaveProfile");
+                Assert(MqttProfileStore.Load(path)[2].DisabledIgnoreRules.Contains("topic: /draft"), "saving a new profile preserves checkbox states");
+                profiles.UpdateIgnoreRules(new string[0]);
+                profiles.UpdateIgnoreRules(new[] { "topic: /draft" });
+                Assert(profiles.GetDisabledIgnoreRules().Length == 0, "removed rules do not leave stale disabled states when re-added");
+                host.Hide();
+            }
+            using (MqttProfilesControl reopened = new MqttProfilesControl(path))
+            using (MqttWorkspaceControl workspace = new MqttWorkspaceControl(reopened, path + ".messages"))
+            {
+                ((ComboBox)Field(reopened, "profileSelector")).SelectedIndex = 1;
+                Assert(!((CheckedListBox)Field(workspace, "ignoreRules")).GetItemChecked(0), "checkbox states survive reopening");
+            }
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            string directory = path + ".messages.history";
+            if (Directory.Exists(directory))
+            { foreach (string file in Directory.GetFiles(directory)) File.Delete(file); Directory.Delete(directory); }
         }
     }
 
@@ -113,6 +288,25 @@ internal static class MqttMessageTests
             button.PerformClick();
             Assert(editor.Text == "{\"unfinished\": " && editor.ValidationError != null, "invalid JSON is marked and left untouched");
         }
+        editor.Text = compact;
+        Button randomReference = (Button)Field(workspace, "randomReferenceIdButton");
+        string command = "{\"device\":{}, \"function\":\"execute\", \"referenceId\":\"old\", \"request\":{\"referenceId\":\"nested\",\"n\":1.00e+20}}";
+        editor.Text = command;
+        randomReference.PerformClick();
+        string changed = editor.Text;
+        int idStart = changed.IndexOf("\"referenceId\":\"") + "\"referenceId\":\"".Length;
+        string reference = changed.Substring(idStart, 36);
+        Guid parsed;
+        Assert(Guid.TryParse(reference, out parsed) && changed == command.Replace("\"old\"", "\"" + reference + "\""),
+            "random reference changes only root ID, preserving formatting and nested values");
+        editor.Undo();
+        Assert(editor.Text == command, "random reference change is undoable");
+        randomReference.PerformClick();
+        Assert(editor.Text != changed, "each click creates a new reference");
+        string ignored;
+        foreach (string invalid in new[] { "{}", "{\"referenceId\":\"old\"}", "[" + command + "]", "{", command.Replace("\"old\"", "null"),
+            command.Replace("\"old\"", "\"old\",\"referenceId\":\"duplicate\"") })
+            Assert(!JsonSyntaxValidator.TryRandomizeReferenceId(invalid, out ignored) && ignored == invalid, "unrecognized or ambiguous command stays unchanged");
         editor.Text = compact;
     }
 
@@ -256,6 +450,24 @@ internal static class MqttMessageTests
             Assert(log.Entries[4].Format == MqttPayloadFormat.Json && log.Entries[4].DisplayText == "ready" && log.Entries[4].Notice.Length > 0, "new messages inherit global format and invalid JSON remains visible");
             log.DeleteEntry(bytes); log.DeleteEntry(log.Entries[3]);
             Assert(log.Entries.Count == 3 && log.Entries[1] == received, "delete affects only chosen entry");
+            log.SelectCard(sent, MouseButtons.Left, Keys.None);
+            log.SelectCard(received, MouseButtons.Left, Keys.Control);
+            Assert(log.SelectedCardCount == 2, "Ctrl click adds cards");
+            string expectedCards = received.Topic + Environment.NewLine + received.RawText + Environment.NewLine + received.Metadata +
+                Environment.NewLine + Environment.NewLine + sent.Topic + Environment.NewLine + sent.RawText + Environment.NewLine + sent.Metadata;
+            Assert(log.SelectedCardsText() == expectedCards, "cards copy in display order with original payload and metadata");
+            log.SelectCard(received, MouseButtons.Right, Keys.None);
+            Assert(log.SelectedCardCount == 2, "right click preserves selected cards");
+            log.SelectCard(received, MouseButtons.Left, Keys.Control);
+            Assert(log.SelectedCardCount == 1, "Ctrl click removes a card");
+            log.SelectCard(received, MouseButtons.Left, Keys.None);
+            log.SelectCard(sent, MouseButtons.Left, Keys.Shift);
+            Assert(log.SelectedCardCount == 2, "Shift click selects range");
+            log.ClearCardSelection();
+            Assert(log.SelectedCardCount == 0 && log.SelectedCardsText() == "", "clear removes card selection");
+            log.SelectCard(received, MouseButtons.Left, Keys.None);
+            log.SetFilter("");
+            Assert(log.SelectedCardCount == 0, "filter changes clear card selection");
             // Exercise the actual context menu's local-format and delete actions.
             typeof(MqttLogControl).GetMethod("OnMouseDown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(log,
                 new object[] { new MouseEventArgs(MouseButtons.Left, 1, received.Bounds.X + 5, received.Bounds.Y + 5, 0) });
@@ -359,6 +571,55 @@ internal static class MqttMessageTests
         }
     }
 
+    private static void CheckLogScrollingAndHeight()
+    {
+        using (Form host = new Form { Size = new Size(860, 700), ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual, Location = new Point(-2000, -2000) })
+        using (MqttLogControl log = new MqttLogControl())
+        {
+            host.Controls.Add(log); host.Show(); Application.DoEvents();
+            for (int i = 0; i < 30; i++)
+                log.AddEntry("RX", "/keep/" + i, Encoding.UTF8.GetBytes("first\r\nsecond\r\nlast"), 0, false);
+            Invoke(log, "ScrollTo", 350); Application.DoEvents();
+            int position = log.AutoScrollPosition.Y;
+            MqttPayloadTextBox editor = log.Controls.Cast<Control>().SelectMany(x => x.Controls.Cast<Control>())
+                .OfType<MqttPayloadTextBox>().First(x => x.Parent.Top > 40);
+            editor.Focus(); Application.DoEvents();
+            Assert(log.AutoScrollPosition.Y == position, "focusing a payload preserves history scroll position");
+            Invoke(editor, "WndProc", Message.Create(editor.Handle, 0x0201, new IntPtr(1), new IntPtr((3 << 16) | 3)));
+            Invoke(editor, "WndProc", Message.Create(editor.Handle, 0x0202, IntPtr.Zero, new IntPtr((3 << 16) | 3)));
+            Application.DoEvents();
+            Assert(log.AutoScrollPosition.Y == position, "clicking a payload does not align its card to the top");
+            log.SetFilter("keep"); Application.DoEvents();
+            Assert(log.AutoScrollPosition.Y == position, "filtering preserves an available scroll position");
+            log.SetFilter("/keep/1"); Application.DoEvents();
+            Assert(log.AutoScrollPosition.Y == position, "narrowing results preserves an available scroll position");
+            Invoke(log, "ScrollTo", log.AutoScrollMinSize.Height);
+            log.SetFilter(""); Application.DoEvents();
+            Assert(-log.AutoScrollPosition.Y + log.ClientSize.Height >= log.AutoScrollMinSize.Height - 24,
+                "clearing a filter while at the bottom follows the end of the results");
+            log.SetFilter("/keep/29"); Application.DoEvents();
+            Assert(log.VisibleEntries.Count == 1 && log.AutoScrollPosition.Y == 0,
+                "short filtered results clamp scrolling to the available content");
+            log.SetFilter(""); log.Clear();
+            string payload = "first\r\n" + string.Join("\r\n", Enumerable.Repeat("  \"parameter\": \"" + new string('X', 100) + "\",", 40)) + "\r\nlast";
+            foreach (float size in new[] { 7F, 9.5F, 10F, 12F, 18F, 24F })
+            foreach (bool wrap in new[] { false, true })
+            {
+                log.Clear(); log.SetFontSizes(size, 9F, 9F); log.WordWrap = wrap;
+                log.AddEntry("RX", "/height", Encoding.UTF8.GetBytes(payload), 0, false);
+                Invoke(log, "ScrollTo", 0); Application.DoEvents();
+                editor = log.Controls.Cast<Control>().SelectMany(x => x.Controls.Cast<Control>()).OfType<MqttPayloadTextBox>().Single();
+                int lineHeight = editor.GetPositionFromCharIndex(editor.Text.IndexOf('\n') + 1).Y - editor.GetPositionFromCharIndex(0).Y;
+                int renderedHeight = editor.GetPositionFromCharIndex(editor.TextLength).Y + lineHeight;
+                Assert(Math.Abs(log.Entries[0].PayloadBounds.Height - renderedHeight) <= 2,
+                    "card fits actual rendered text at " + size + " pt, wrap=" + wrap + ": card=" + log.Entries[0].PayloadBounds.Height + ", text=" + renderedHeight);
+                Assert(log.Entries[0].RawText == payload, "layout preserves the original payload");
+            }
+            host.Hide();
+        }
+    }
+
     private static void CheckConnectionWorkspace(Form host, MqttWorkspaceControl workspace, string path)
     {
         MqttProfilesControl profiles = (MqttProfilesControl)Field(workspace, "profiles");
@@ -388,10 +649,11 @@ internal static class MqttMessageTests
             SplitContainer split = (SplitContainer)Field(workspace, "connectionSplit");
             split.SplitterDistance = 220;
             Pump(workspace.ToggleConnectionAsync());
-            Assert(workspace.IsConnected && split.SplitterDistance == 100, "successful connection collapses settings to 100 pixels");
+            Assert(workspace.IsConnected && split.Panel1Collapsed && !profiles.Visible,
+                "successful connection completely hides connection settings");
+            Assert(split.Panel2.Top == 0 && split.Panel2.Height == split.ClientSize.Height,
+                "communication and publish use the space released by hidden connection settings");
             Assert(topics.Items.Count == 1 && (string)topics.Items[0] == "first/#", "connected topics match saved profile");
-            Button save = (Button)Field(profiles, "saveButton");
-            Assert(save.Height >= 28 && save.Parent.ClientRectangle.Contains(save.Bounds), "save button fits its toolbar when collapsed");
             ((TextBox)Field(workspace, "subscriptionTopic")).Text = "extra/#";
             ((Button)Field(workspace, "subscribeButton")).PerformClick();
             Until(delegate { return profiles.GetSelectedSubscriptions().Length == 2; });
@@ -435,7 +697,8 @@ internal static class MqttMessageTests
                 { host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.Size)); bitmap.Save("tests\\bin\\mqtt-log-workspace-" + (dark ? "dark" : "light") + ".png"); }
             }
             Pump(workspace.DisconnectAsync());
-            Assert(split.SplitterDistance == 220, "disconnect restores user's previous panel position");
+            Assert(!split.Panel1Collapsed && profiles.Visible && split.SplitterDistance == 220,
+                "disconnect restores visible connection settings at the user's previous panel position");
             profileSelector.SelectedIndex = 2;
             Assert(!log.Entries.Any(x => x.Topic == "first/test"), "changing selected profile hides the other connection's history");
             log.AddEntry("RX", "second/abcd", Encoding.UTF8.GetBytes("second connection"), 0, false);

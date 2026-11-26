@@ -14,6 +14,7 @@ namespace CommStudio
         private readonly string historyDirectory;
         private MqttHistoryStore history, sessionHistory;
         private string historyProfileId;
+        private string sessionName;
         private bool historyErrorShown;
         private Label logCaption;
         private TextBox logFilter;
@@ -26,10 +27,17 @@ namespace CommStudio
         private bool darkMode;
         private bool connectionCollapsed;
         private int expandedConnectionHeight;
+        private float interfaceFontScale = 1F;
         private SplitContainer connectionSplit;
         private SplitContainer publishSplit;
         private SplitContainer communicationSplit;
         private ListBox subscribedTopics;
+        private CheckedListBox ignoreRules;
+        private bool refreshingIgnoreRules;
+        private ToolTip ignoreRuleToolTip;
+        private Timer ignoreRuleHoverTimer;
+        private int hoveredIgnoreRule = -1;
+        private TextBox ignoreRule;
         private TextBox subscriptionTopic;
         private Button subscribeButton;
         private Button unsubscribeButton;
@@ -38,12 +46,15 @@ namespace CommStudio
         private ComboBox savedMessages;
         private TextBox publishTopic;
         private JsonMessageTextBox publishMessage;
+        private Font publishFont;
         private Button sendButton;
         private Button compressButton;
         private Button beautifyButton;
+        private Button randomReferenceIdButton;
         private Button saveMessageButton;
         private Button updateMessageButton;
         private Button deleteMessageButton;
+        private Action updatePublishHeaderLayout;
         public event Action StateChanged;
         public bool IsConnected { get { return session.IsConnected; } }
         public bool IsActive { get { return session.IsActive || transportBusy; } }
@@ -94,13 +105,14 @@ namespace CommStudio
 
         private void ProfileChanged()
         {
+            RefreshIgnoreRules();
             string id = profiles.SelectedProfileId;
             if (id != historyProfileId)
             {
                 historyProfileId = id;
                 historyErrorShown = false;
                 history = id == null ? null : new MqttHistoryStore(historyDirectory, id);
-                logCaption.Text = "COMMUNICATION LOG";
+                logCaption.AccessibleDescription = "";
                 mqttLog.LoadEntries(new MqttLogEntry[0]);
                 if (history != null)
                     try { mqttLog.LoadEntries(history.Load()); }
@@ -118,13 +130,19 @@ namespace CommStudio
         }
         private void ReportHistoryError(Exception exception)
         {
-            logCaption.Text = "COMMUNICATION LOG · Geçmiş kaydedilemiyor";
             logCaption.AccessibleDescription = exception.Message;
             if (!historyErrorShown)
             {
                 historyErrorShown = true;
                 mqttLog.AddEntry(new MqttLogEntry("ERR", "", System.Text.Encoding.UTF8.GetBytes("MQTT geçmişi kullanılamıyor: " + exception.Message), 0, false), false);
             }
+            UpdateLogCaption();
+        }
+        private void UpdateLogCaption()
+        {
+            logCaption.Text = "COMMUNICATION LOG" + (IsConnected && !String.IsNullOrEmpty(sessionName) ? " · " + sessionName : "") +
+                (historyErrorShown ? " · Geçmiş kaydedilemiyor" : "") +
+                (mqttLog.SelectedCardCount > 0 ? " · " + mqttLog.SelectedCardCount + " kart seçildi" : "");
         }
         private void RecordSessionEntry(MqttHistoryStore target, MqttLogEntry entry)
         {
@@ -136,13 +154,13 @@ namespace CommStudio
         {
             connectionSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal,
                 Size = new Size(900, 600), SplitterWidth = 6, FixedPanel = FixedPanel.Panel1,
-                Panel1MinSize = 100, Panel2MinSize = 288, SplitterDistance = 190 };
+                Panel1MinSize = 100, Panel2MinSize = 332, SplitterDistance = 190 };
             profiles.UseCompactLayout();
             profiles.Visible = true;
             connectionSplit.Panel1.Controls.Add(profiles);
             publishSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal,
-                Size = new Size(900, 400), SplitterWidth = 6, FixedPanel = FixedPanel.Panel2,
-                Panel1MinSize = 110, Panel2MinSize = 172, SplitterDistance = 214 };
+                Size = new Size(900, 440), SplitterWidth = 6, FixedPanel = FixedPanel.Panel2,
+                Panel1MinSize = 110, Panel2MinSize = 216, SplitterDistance = 214 };
             communicationSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical,
                 Size = new Size(900, 240), SplitterWidth = 6, FixedPanel = FixedPanel.Panel1,
                 Panel1MinSize = 160, Panel2MinSize = 240, SplitterDistance = 190, IsSplitterFixed = true };
@@ -153,6 +171,7 @@ namespace CommStudio
             connectionSplit.Panel2.Controls.Add(publishSplit);
             connectionSplit.SizeChanged += delegate
             {
+                if (connectionSplit.Panel1Collapsed) return;
                 int maximum = connectionSplit.Height - connectionSplit.SplitterWidth - connectionSplit.Panel2MinSize;
                 if (maximum >= connectionSplit.Panel1MinSize && connectionSplit.SplitterDistance > maximum)
                     connectionSplit.SplitterDistance = maximum;
@@ -193,11 +212,20 @@ namespace CommStudio
 
         private Control BuildSubscriptions()
         {
-            TableLayoutPanel panel = CreateLayout(4);
+            Panel scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            TableLayoutPanel panel = CreateLayout(8);
+            panel.Dock = DockStyle.Top;
+            panel.Height = 300;
+            scroll.Controls.Add(panel);
+            scroll.SizeChanged += delegate { panel.Height = Math.Max(300, scroll.ClientSize.Height); };
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 23));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 23));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             panel.Controls.Add(Caption("ABONE OLUNAN TOPIC'LER"), 0, 0);
             subscriptionTopic = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Abone olunacak topic" };
             panel.Controls.Add(subscriptionTopic, 0, 1);
@@ -222,7 +250,228 @@ namespace CommStudio
                 HorizontalScrollbar = true, AccessibleName = "Abone olunan topic listesi" };
             subscribedTopics.SelectedIndexChanged += delegate { unsubscribeButton.Enabled = IsConnected && subscribedTopics.SelectedIndex >= 0; };
             panel.Controls.Add(subscribedTopics, 0, 3);
-            return panel;
+            panel.Controls.Add(Caption("IGNORE LİSTESİ"), 0, 4);
+            ignoreRule = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Ignore koşulu: device.serialNumber: 111111" };
+            panel.Controls.Add(ignoreRule, 0, 5);
+            TableLayoutPanel ignoreActions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            ignoreActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            ignoreActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            Button addIgnore = Button("Ekle"), removeIgnore = Button("Kaldır");
+            addIgnore.Click += delegate { AddIgnoreRule(); };
+            ignoreRule.KeyDown += delegate(object sender, KeyEventArgs e)
+            { if (e.KeyCode == Keys.Enter) { AddIgnoreRule(); e.Handled = e.SuppressKeyPress = true; } };
+            removeIgnore.Enabled = false;
+            removeIgnore.Click += delegate
+            {
+                if (ignoreRules.SelectedIndex < 0) return;
+                List<string> rules = new List<string>(profiles.GetIgnoreRules());
+                rules.RemoveAt(ignoreRules.SelectedIndex);
+                SaveIgnoreRules(rules);
+            };
+            ignoreActions.Controls.Add(addIgnore, 0, 0); ignoreActions.Controls.Add(removeIgnore, 1, 0);
+            panel.Controls.Add(ignoreActions, 0, 6);
+            ignoreRules = new CheckboxClickListBox { Dock = DockStyle.Fill, IntegralHeight = false,
+                HorizontalScrollbar = true, CheckOnClick = true, AccessibleName = "Ignore listesi",
+                AccessibleDescription = "Yalnızca işaretli kurallarla eşleşen mesajlar gizlenir." };
+            ignoreRuleToolTip = new ToolTip { ShowAlways = false, UseAnimation = false, UseFading = false };
+            ignoreRuleHoverTimer = new Timer { Interval = 1000 };
+            ignoreRuleHoverTimer.Tick += delegate
+            {
+                ignoreRuleHoverTimer.Stop();
+                Point point = ignoreRules.PointToClient(Cursor.Position);
+                if (hoveredIgnoreRule < 0 || GetOverflowingIgnoreRule(point) != hoveredIgnoreRule)
+                { ResetIgnoreRuleToolTip(); return; }
+                ignoreRuleToolTip.Show(ignoreRules.Items[hoveredIgnoreRule].ToString(), ignoreRules,
+                    point.X + 12, point.Y + 20, 10000);
+            };
+            ignoreRules.MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                int index = GetOverflowingIgnoreRule(e.Location);
+                if (index == hoveredIgnoreRule) return;
+                ResetIgnoreRuleToolTip();
+                hoveredIgnoreRule = index;
+                if (index >= 0) ignoreRuleHoverTimer.Start();
+            };
+            ignoreRules.MouseLeave += delegate { ResetIgnoreRuleToolTip(); };
+            ignoreRules.MouseDown += delegate { ResetIgnoreRuleToolTip(); };
+            ignoreRules.MouseWheel += delegate { ResetIgnoreRuleToolTip(); };
+            ignoreRules.SizeChanged += delegate { ResetIgnoreRuleToolTip(); };
+            ignoreRules.VisibleChanged += delegate { ResetIgnoreRuleToolTip(); };
+            ignoreRules.ItemCheck += IgnoreRuleItemCheck;
+            ignoreRules.FontChanged += delegate { UpdateIgnoreRulesExtent(); };
+            ignoreRules.HandleCreated += delegate { UpdateIgnoreRulesExtent(); };
+            ignoreRules.SelectedIndexChanged += delegate { removeIgnore.Enabled = ignoreRules.SelectedIndex >= 0; };
+            panel.Controls.Add(ignoreRules, 0, 7);
+            return scroll;
+        }
+
+        private void AddIgnoreRule()
+        {
+            string rule = ignoreRule.Text.Trim();
+            try { MqttFilter.Compile(rule, true); }
+            catch (FormatException exception) { filterErrors.SetError(ignoreRule, exception.Message); return; }
+            List<string> rules = new List<string>(profiles.GetIgnoreRules());
+            if (!rules.Contains(rule)) rules.Add(rule);
+            if (SaveIgnoreRules(rules)) { ignoreRule.Clear(); filterErrors.SetError(ignoreRule, ""); }
+        }
+        private sealed class CheckboxClickListBox : CheckedListBox
+        {
+            private bool suppressMouseCheck;
+
+            public override int ItemHeight
+            {
+                get { return base.ItemHeight + Math.Max(8, Font.Height / 2); }
+                set { }
+            }
+
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            private static extern int GetScrollPos(IntPtr window, int bar);
+
+            private bool IsCheckboxAt(Point point)
+            {
+                int index = IndexFromPoint(point);
+                if (index < 0 || !ClientRectangle.Contains(point)) return false;
+                Rectangle row = GetItemRectangle(index);
+                row.X = -GetScrollPos(Handle, 0);
+                using (Graphics graphics = CreateGraphics())
+                    return GetCheckboxBounds(row, graphics).Contains(point);
+            }
+
+            private Rectangle GetCheckboxBounds(Rectangle row, Graphics graphics)
+            {
+                int size = 13;
+                if (Application.RenderWithVisualStyles)
+                    size = CheckBoxRenderer.GetGlyphSize(graphics,
+                        System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal).Width;
+                return new Rectangle(row.Left + 1, row.Top + Math.Max((row.Height - size) / 2, 0), size, size);
+            }
+
+            protected override void OnDrawItem(DrawItemEventArgs e)
+            {
+                if (e.Index < 0 || e.Index >= Items.Count) return;
+                e.DrawBackground();
+                Rectangle checkbox = GetCheckboxBounds(e.Bounds, e.Graphics);
+                bool isChecked = GetItemChecked(e.Index);
+                if (Application.RenderWithVisualStyles)
+                    CheckBoxRenderer.DrawCheckBox(e.Graphics, checkbox.Location, isChecked
+                        ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal
+                        : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
+                else ControlPaint.DrawCheckBox(e.Graphics, checkbox, isChecked ? ButtonState.Checked : ButtonState.Normal);
+                Rectangle text = new Rectangle(checkbox.Right + 3, e.Bounds.Top,
+                    Math.Max(0, e.Bounds.Right - checkbox.Right - 3), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, text, e.ForeColor,
+                    TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix
+                    | TextFormatFlags.PreserveGraphicsClipping);
+                e.DrawFocusRectangle();
+            }
+
+            protected override void WndProc(ref Message message)
+            {
+                // Native selection notifications can toggle an already selected row even
+                // with CheckOnClick disabled. Handle text double-clicks explicitly below.
+                bool previous = suppressMouseCheck;
+                int doubleClickedRow = -1;
+                if (message.Msg == 0x0201 || message.Msg == 0x0202 || message.Msg == 0x0203)
+                {
+                    long coordinates = message.LParam.ToInt64();
+                    Point point = new Point((short)(coordinates & 0xffff), (short)((coordinates >> 16) & 0xffff));
+                    suppressMouseCheck = !IsCheckboxAt(point);
+                    if (message.Msg == 0x0203 && suppressMouseCheck && ClientRectangle.Contains(point))
+                        doubleClickedRow = IndexFromPoint(point);
+                }
+                try { base.WndProc(ref message); }
+                finally { suppressMouseCheck = previous; }
+                if (doubleClickedRow >= 0 && doubleClickedRow < Items.Count)
+                    SetItemChecked(doubleClickedRow, !GetItemChecked(doubleClickedRow));
+            }
+
+            protected override void OnItemCheck(ItemCheckEventArgs e)
+            {
+                if (suppressMouseCheck) { e.NewValue = e.CurrentValue; return; }
+                base.OnItemCheck(e);
+            }
+        }
+        private bool SaveIgnoreRules(List<string> rules)
+        {
+            try { profiles.UpdateIgnoreRules(rules.ToArray()); RefreshIgnoreRules(); return true; }
+            catch (Exception exception) { filterErrors.SetError(ignoreRule, "Ignore listesi kaydedilemedi: " + exception.Message); return false; }
+        }
+        private void RefreshIgnoreRules()
+        {
+            string[] rules = profiles.GetIgnoreRules();
+            HashSet<string> disabled = new HashSet<string>(profiles.GetDisabledIgnoreRules());
+            refreshingIgnoreRules = true;
+            ignoreRules.BeginUpdate();
+            try
+            {
+                ignoreRules.Items.Clear();
+                foreach (string rule in rules) ignoreRules.Items.Add(rule, !disabled.Contains(rule));
+                UpdateIgnoreRulesExtent();
+            }
+            finally { ignoreRules.EndUpdate(); refreshingIgnoreRules = false; }
+            ApplyIgnoreRules(rules, disabled);
+        }
+        private void IgnoreRuleItemCheck(object sender, ItemCheckEventArgs e)
+        {
+            if (refreshingIgnoreRules) return;
+            string[] rules = profiles.GetIgnoreRules();
+            HashSet<string> disabled = new HashSet<string>(profiles.GetDisabledIgnoreRules());
+            if (e.NewValue == CheckState.Checked) disabled.Remove(rules[e.Index]);
+            else disabled.Add(rules[e.Index]);
+            try { profiles.UpdateIgnoreRules(rules, new List<string>(disabled).ToArray()); }
+            catch (Exception exception)
+            {
+                e.NewValue = e.CurrentValue;
+                filterErrors.SetError(ignoreRule, "Ignore listesi kaydedilemedi: " + exception.Message);
+                return;
+            }
+            // ItemCheck fires before CheckedItems reflects the new state.
+            ApplyIgnoreRules(rules, disabled);
+        }
+        private void UpdateIgnoreRulesExtent()
+        {
+            ResetIgnoreRuleToolTip();
+            int width = 0;
+            using (Graphics graphics = ignoreRules.CreateGraphics())
+            {
+                foreach (object item in ignoreRules.Items)
+                    width = Math.Max(width, MeasureIgnoreRuleWidth(graphics, item.ToString()));
+            }
+            ignoreRules.HorizontalExtent = width;
+        }
+        private int MeasureIgnoreRuleWidth(Graphics graphics, string rule)
+        {
+            return TextRenderer.MeasureText(graphics, rule, ignoreRules.Font,
+                Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width
+                + ignoreRules.ItemHeight + (int)Math.Ceiling(12 * graphics.DpiX / 96F);
+        }
+        private int GetOverflowingIgnoreRule(Point point)
+        {
+            if (!ignoreRules.ClientRectangle.Contains(point)) return -1;
+            int index = ignoreRules.IndexFromPoint(point);
+            if (index < 0) return -1;
+            using (Graphics graphics = ignoreRules.CreateGraphics())
+                return MeasureIgnoreRuleWidth(graphics, ignoreRules.Items[index].ToString()) > ignoreRules.ClientSize.Width
+                    ? index : -1;
+        }
+        private void ResetIgnoreRuleToolTip()
+        {
+            hoveredIgnoreRule = -1;
+            if (ignoreRuleHoverTimer != null) ignoreRuleHoverTimer.Stop();
+            if (ignoreRuleToolTip != null) ignoreRuleToolTip.Hide(ignoreRules);
+        }
+        private void ApplyIgnoreRules(string[] rules, HashSet<string> disabled)
+        {
+            List<string> valid = new List<string>();
+            string error = "";
+            foreach (string rule in rules)
+            {
+                if (disabled.Contains(rule)) continue;
+                try { MqttFilter.Compile(rule, true); valid.Add(rule); }
+                catch (FormatException exception) { error = "Geçersiz kayıtlı kural uygulanmadı: " + exception.Message; }
+            }
+            mqttLog.SetIgnoreRules(valid);
+            filterErrors.SetError(ignoreRule, error);
         }
 
         private Control BuildLog()
@@ -256,6 +505,8 @@ namespace CommStudio
             title.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
             title.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             logCaption = Caption("COMMUNICATION LOG");
+            logCaption.AutoEllipsis = true;
+            logCaption.UseMnemonic = false;
             title.Controls.Add(logCaption, 0, 0);
             Button filterHelp = Button("?");
             filterHelp.AccessibleName = "Filtre sorgusu örnekleri";
@@ -278,6 +529,7 @@ namespace CommStudio
             title.Controls.Add(wrap, 2, 0);
             title.Controls.Add(clear, 3, 0);
             mqttLog = new MqttLogControl();
+            mqttLog.CardSelectionChanged += UpdateLogCaption;
             logFormat.SelectedIndexChanged += delegate { mqttLog.SetDisplayFormat((MqttPayloadFormat)logFormat.SelectedIndex); };
             wrap.CheckedChanged += delegate { mqttLog.WordWrap = wrap.Checked; };
             clear.Click += delegate { mqttLog.Clear(); };
@@ -295,12 +547,18 @@ namespace CommStudio
 
         private Control BuildPublish()
         {
-            TableLayoutPanel panel = CreateLayout(4);
+            TableLayoutPanel panel = CreateLayout(3);
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             panel.Controls.Add(Caption("PUBLISH"), 0, 0);
+            TableLayoutPanel header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3,
+                RowCount = 2, Margin = Padding.Empty };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            header.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             TableLayoutPanel savedRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = Padding.Empty };
             savedRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 66));
             savedRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -326,7 +584,6 @@ namespace CommStudio
             savedRow.Controls.Add(saveMessageButton, 2, 0);
             savedRow.Controls.Add(updateMessageButton, 3, 0);
             savedRow.Controls.Add(deleteMessageButton, 4, 0);
-            panel.Controls.Add(savedRow, 0, 1);
             TableLayoutPanel topicRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             topicRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 66));
             topicRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -334,33 +591,120 @@ namespace CommStudio
             publishTopic = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Publish topic" };
             topicRow.Controls.Add(Caption("Topic"), 0, 0);
             topicRow.Controls.Add(publishTopic, 1, 0);
-            panel.Controls.Add(topicRow, 0, 2);
+            header.Controls.Add(topicRow, 0, 0);
+            header.SetColumnSpan(topicRow, 3);
+            header.Controls.Add(savedRow, 0, 1);
+            header.SetColumnSpan(savedRow, 3);
+            panel.Controls.Add(header, 0, 1);
+            bool arrangingHeader = false;
+            updatePublishHeaderLayout = delegate
+            {
+                if (arrangingHeader) return;
+                // Use a scaled layout dimension so the breakpoint also follows UI font sizing.
+                float scale = panel.RowStyles[0].Height / 22F;
+                bool inline = header.ClientSize.Width >= 1000F * scale;
+                float height = (inline ? 30F : 60F) * scale;
+                float topicWidth = (float)Math.Round(header.ClientSize.Width * .36F);
+                float gapWidth = inline ? (float)Math.Round(Math.Max(0,
+                    topicWidth - topicRow.ColumnStyles[0].Width - publishTopic.Margin.Horizontal) / 2F) : 0;
+                if (header.GetRow(savedRow) == (inline ? 0 : 1) &&
+                    Math.Abs(header.ColumnStyles[0].Width - topicWidth) < .1F &&
+                    Math.Abs(header.ColumnStyles[1].Width - gapWidth) < .1F &&
+                    Math.Abs(panel.RowStyles[1].Height - height) < .1F) return;
+                arrangingHeader = true;
+                panel.SuspendLayout();
+                header.SuspendLayout();
+                try
+                {
+                    header.SetColumnSpan(savedRow, inline ? 1 : 3);
+                    header.SetColumnSpan(topicRow, inline ? 1 : 3);
+                    header.SetCellPosition(savedRow, new TableLayoutPanelCellPosition(inline ? 2 : 0, inline ? 0 : 1));
+                    header.ColumnStyles[0].Width = topicWidth;
+                    header.ColumnStyles[1].Width = gapWidth;
+                    header.RowStyles[0].Height = inline ? 100 : 50;
+                    header.RowStyles[1].Height = inline ? 0 : 50;
+                    panel.RowStyles[1].Height = height;
+                }
+                finally
+                {
+                    header.ResumeLayout(true);
+                    panel.ResumeLayout(true);
+                    arrangingHeader = false;
+                }
+            };
+            bool headerLayoutPending = false;
+            EventHandler scheduleHeaderLayout = delegate
+            {
+                if (!header.IsHandleCreated || headerLayoutPending) return;
+                headerLayoutPending = true;
+                // Reflow after the current layout pass; changing rows during it leaves stale heights.
+                header.BeginInvoke(new MethodInvoker(delegate
+                {
+                    headerLayoutPending = false;
+                    if (!header.IsDisposed) updatePublishHeaderLayout();
+                }));
+            };
+            header.SizeChanged += scheduleHeaderLayout;
+            header.HandleCreated += scheduleHeaderLayout;
             TableLayoutPanel messageRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
             messageRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 66));
             messageRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            messageRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+            messageRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
             messageRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            publishFont = new Font("Consolas", 10F);
             publishMessage = new JsonMessageTextBox { Dock = DockStyle.Fill, Multiline = true, AcceptsReturn = true, MaxLength = 0,
-                ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 10F), AccessibleName = "Publish mesajı" };
+                ScrollBars = ScrollBars.Vertical, Font = publishFont, AccessibleName = "Publish mesajı" };
             sendButton = Button("Gönder");
             sendButton.Click += async delegate { await PublishAsync(); };
             compressButton = Button("Compress");
             beautifyButton = Button("Beautify");
+            randomReferenceIdButton = Button("Random Reference");
+            randomReferenceIdButton.Click += delegate
+            {
+                if (!ValidatePublishJson()) return;
+                string updated;
+                if (JsonSyntaxValidator.TryRandomizeReferenceId(publishMessage.Text, out updated))
+                {
+                    publishMessage.ReplaceAllWithUndo(updated);
+                    publishMessage.Focus();
+                }
+                else AppendLog("ERR", "", "MASS komutu için device, function ve tek bir metin referenceId alanı bulunmalıdır.");
+            };
             compressButton.Click += delegate { FormatPublishJson(false); };
             beautifyButton.Click += delegate { FormatPublishJson(true); };
             TableLayoutPanel messageActions = new TableLayoutPanel { Dock = DockStyle.Fill,
-                ColumnCount = 1, RowCount = 4, Margin = Padding.Empty };
-            messageActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 3; i++) messageActions.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+                ColumnCount = 2, RowCount = 4, Margin = Padding.Empty };
+            messageActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            messageActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            for (int i = 0; i < 3; i++) messageActions.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             messageActions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             messageActions.Controls.Add(sendButton, 0, 0);
+            messageActions.SetColumnSpan(sendButton, 2);
             messageActions.Controls.Add(compressButton, 0, 1);
-            messageActions.Controls.Add(beautifyButton, 0, 2);
+            messageActions.Controls.Add(beautifyButton, 1, 1);
+            messageActions.Controls.Add(randomReferenceIdButton, 0, 2);
+            messageActions.SetColumnSpan(randomReferenceIdButton, 2);
             messageRow.Controls.Add(Caption("Mesaj"), 0, 0);
             messageRow.Controls.Add(publishMessage, 1, 0);
             messageRow.Controls.Add(messageActions, 2, 0);
-            panel.Controls.Add(messageRow, 0, 3);
+            panel.Controls.Add(messageRow, 0, 2);
             return panel;
+        }
+
+        public void SetFontSizes(float logSize, float commandSize, float infoSize, float interfaceSize)
+        {
+            float nextScale = interfaceSize / 9F;
+            if (connectionCollapsed) expandedConnectionHeight = (int)Math.Round(expandedConnectionHeight * nextScale / interfaceFontScale);
+            interfaceFontScale = nextScale;
+            updatePublishHeaderLayout();
+            if (Math.Abs(publishFont.Size - commandSize) > .01F)
+            {
+                Font previous = publishFont;
+                publishFont = new Font("Consolas", commandSize);
+                publishMessage.Font = publishFont;
+                previous.Dispose();
+            }
+            mqttLog.SetFontSizes(logSize, infoSize, interfaceSize);
         }
 
         public async Task ToggleConnectionAsync()
@@ -374,6 +718,7 @@ namespace CommStudio
                 MqttProfile profile = profiles.GetPersistentConnectionProfile();
                 ProfileChanged();
                 sessionHistory = history;
+                sessionName = profile.Name;
                 await session.StartAsync(profile);
             }
             catch (OperationCanceledException) { AppendLog("ERR", "", "MQTT bağlantısı iptal edildi veya zaman aşımına uğradı."); }
@@ -394,9 +739,9 @@ namespace CommStudio
         private void UpdateState()
         {
             if (IsDisposed) return;
+            UpdateLogCaption();
             UpdateConnectionPanel(IsConnected);
             profiles.SetSessionActive(IsActive);
-            if (connectionCollapsed) profiles.ScrollToTop();
             subscribeButton.Enabled = IsConnected;
             sendButton.Enabled = IsConnected;
             sendButton.BackColor = IsConnected ? Color.FromArgb(32, 111, 214) :
@@ -447,11 +792,10 @@ namespace CommStudio
             {
                 expandedConnectionHeight = connectionSplit.SplitterDistance;
             }
-            profiles.SetConnectionCollapsed(connected);
+            connectionSplit.Panel1Collapsed = connected;
             int maximum = connectionSplit.Height - connectionSplit.SplitterWidth - connectionSplit.Panel2MinSize;
-            if (maximum >= connectionSplit.Panel1MinSize)
-                connectionSplit.SplitterDistance = connected ? connectionSplit.Panel1MinSize :
-                    Math.Max(connectionSplit.Panel1MinSize, Math.Min(expandedConnectionHeight, maximum));
+            if (!connected && maximum >= connectionSplit.Panel1MinSize)
+                connectionSplit.SplitterDistance = Math.Max(connectionSplit.Panel1MinSize, Math.Min(expandedConnectionHeight, maximum));
             connectionCollapsed = connected;
         }
 
@@ -578,6 +922,17 @@ namespace CommStudio
             foreach (Control child in control.Controls) ApplyColors(child, dark);
         }
         protected override void Dispose(bool disposing)
-        { if (disposing) { profiles.ProfileChanged -= ProfileChanged; session.Dispose(); if (filterErrors != null) filterErrors.Dispose(); } base.Dispose(disposing); }
+        {
+            if (disposing)
+            {
+                profiles.ProfileChanged -= ProfileChanged;
+                session.Dispose();
+                if (filterErrors != null) filterErrors.Dispose();
+                if (ignoreRuleHoverTimer != null) { ignoreRuleHoverTimer.Dispose(); ignoreRuleHoverTimer = null; }
+                if (ignoreRuleToolTip != null) { ignoreRuleToolTip.Dispose(); ignoreRuleToolTip = null; }
+            }
+            base.Dispose(disposing);
+            if (disposing && publishFont != null) { publishFont.Dispose(); publishFont = null; }
+        }
     }
 }

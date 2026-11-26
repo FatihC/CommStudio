@@ -22,7 +22,7 @@ namespace CommStudio
             };
             about.Click += delegate
             {
-                using (AboutForm dialog = new AboutForm(isDarkMode)) dialog.ShowDialog(this);
+                using (AboutForm dialog = new AboutForm(isDarkMode)) { ApplyDialogFonts(dialog); dialog.ShowDialog(this); }
             };
             applicationMenu.Items.Add(about);
             updateMenuItem = new ToolStripMenuItem("Güncellemeleri kontrol et")
@@ -31,11 +31,15 @@ namespace CommStudio
             };
             updateMenuItem.Click += async delegate { await CheckForUpdatesAsync(false); };
             applicationMenu.Items.Add(updateMenuItem);
+            ToolStripMenuItem fontSettings = new ToolStripMenuItem("Yazı boyutları…")
+            { Name = "fontSettingsMenuItem", Padding = new Padding(12, 7, 28, 7) };
+            fontSettings.Click += delegate { ShowFontSettings(); };
+            applicationMenu.Items.Add(fontSettings);
 
             applicationMenuButton = CreateHeaderButton("");
             applicationMenuButton.Name = "applicationMenuButton";
             applicationMenuButton.AccessibleName = "Uygulama menüsü";
-            applicationMenuButton.AccessibleDescription = "Hakkında ve güncelleme menüsünü açar.";
+            applicationMenuButton.AccessibleDescription = "Hakkında, güncelleme ve yazı boyutu ayarlarını açar.";
             applicationMenuButton.Margin = new Padding(0, 2, 2, 2);
             applicationMenuButton.Paint += delegate(object sender, PaintEventArgs e)
             {

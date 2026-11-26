@@ -22,7 +22,22 @@ namespace CommStudio
         private readonly string text;
         private int position;
         private JsonValidationError error;
+        private int referenceStart = -1, referenceEnd, referenceCount;
+        private bool hasDevice, hasFunction;
+        private bool inspectRoot;
         private JsonSyntaxValidator(string value) { text = value ?? ""; }
+
+        internal static bool TryRandomizeReferenceId(string text, out string updated)
+        {
+            updated = text;
+            if (Validate(text) != null) return false;
+            JsonSyntaxValidator parser = new JsonSyntaxValidator(text);
+            parser.inspectRoot = true;
+            parser.Value(0);
+            if (!parser.hasDevice || !parser.hasFunction || parser.referenceCount != 1 || parser.referenceStart < 0) return false;
+            updated = text.Substring(0, parser.referenceStart) + "\"" + Guid.NewGuid().ToString("D") + "\"" + text.Substring(parser.referenceEnd);
+            return true;
+        }
 
         public static JsonValidationError Validate(string text)
         {
@@ -76,10 +91,26 @@ namespace CommStudio
             while (true)
             {
                 if (position == text.Length || text[position] != '"') return Fail("Alan adı çift tırnak içinde olmalı.");
+                int keyStart = position;
                 if (!String()) return false;
+                string key = null;
+                if (inspectRoot && depth == 1)
+                {
+                    using (System.IO.MemoryStream bytes = new System.IO.MemoryStream(Encoding.UTF8.GetBytes(text.Substring(keyStart, position - keyStart))))
+                        key = (string)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(string)).ReadObject(bytes);
+                }
                 WhiteSpace();
                 if (!Take(':')) return Fail("Alan adından sonra ':' bekleniyor.");
+                WhiteSpace();
+                int valueStart = position;
                 if (!Value(depth)) return false;
+                if (key == "device" && text[valueStart] == '{') hasDevice = true;
+                if (key == "function" && text[valueStart] == '"' && position - valueStart > 2) hasFunction = true;
+                if (key == "referenceId")
+                {
+                    referenceCount++;
+                    if (text[valueStart] == '"') { referenceStart = valueStart; referenceEnd = position; }
+                }
                 WhiteSpace();
                 if (Take('}')) return true;
                 if (!Take(',')) return Fail("',' veya '}' bekleniyor.");

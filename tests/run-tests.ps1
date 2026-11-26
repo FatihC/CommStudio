@@ -23,6 +23,13 @@ try {
     & "$testOutput\UiSmokeTests.exe"
     if ($LASTEXITCODE -ne 0) { throw "UI smoke test failed." }
 
+    & $compiler /nologo /target:exe /platform:x64 /out:"$testOutput\FontSettingsTests.exe" `
+        /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
+        "$PSScriptRoot\FontSettingsTests.cs"
+    if ($LASTEXITCODE -ne 0) { throw "Font settings test compilation failed." }
+    & "$testOutput\FontSettingsTests.exe"
+    if ($LASTEXITCODE -ne 0) { throw "Font settings tests failed." }
+
     & $compiler /nologo /target:exe /platform:x64 /out:"$testOutput\NetworkIntegrationTests.exe" `
         /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
         "$PSScriptRoot\NetworkIntegrationTests.cs"

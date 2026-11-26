@@ -29,6 +29,8 @@ namespace CommStudio
         private NumericUpDown portInput;
         private Button connectButton;
         private Button themeButton;
+        private Image lightModeIcon, darkModeIcon;
+        private ToolTip themeToolTip;
         private Label statusLabel;
         private LogRichTextBox logView;
         private CheckBox wordWrapCheckBox;
@@ -71,6 +73,7 @@ namespace CommStudio
             InitializeWindow();
             BuildInterface();
             RestoreSettings();
+            ApplyFontSettings();
             ApplyTheme();
             AddNotice(LogDirection.System, "Ready. Choose TCP or Serial, set the connection details, then connect.");
         }
@@ -130,6 +133,7 @@ namespace CommStudio
             root.Dock = DockStyle.Fill;
             root.Padding = new Padding(14);
             root.ColumnCount = 1;
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             root.RowCount = 2;
             connectionPanelRow = new RowStyle(SizeType.Absolute, 106F);
             root.RowStyles.Add(connectionPanelRow);
@@ -197,6 +201,7 @@ namespace CommStudio
             layout.Padding = new Padding(12, 8, 12, 12);
             layout.RowCount = 2;
             layout.ColumnCount = 1;
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -423,6 +428,8 @@ namespace CommStudio
 
             commandRows.Add(row);
             commandRowsPanel.Controls.Add(row);
+            if (interfaceFontScaler != null) interfaceFontScaler.Add(row);
+            row.SetEditorFontSize(settings.CommandFontSize, settings.InterfaceFontSize);
             row.SetSendEnabled(IsConnected);
             row.ApplyTheme(isDarkMode);
             ResizeCommandRows();
@@ -787,7 +794,7 @@ namespace CommStudio
             {
                 tcpConnectionFields.Visible = !IsSerialSelected && !IsMqttSelected;
                 serialConnectionFields.Visible = IsSerialSelected;
-                connectionPanelRow.Height = IsMqttSelected ? 60F : IsSerialSelected ? 142F : 106F;
+                connectionPanelRow.Height = (IsMqttSelected ? 60F : IsSerialSelected ? 142F : 106F) * settings.InterfaceFontSize / 9F;
                 connectButton.Visible = true;
                 if (mqttWorkspace != null)
                 {
@@ -899,6 +906,7 @@ namespace CommStudio
             }
 
             logFontSize = clamped;
+            settings.LogFontSize = clamped;
             Font replacement = new Font("Consolas", logFontSize);
             logView.Font = replacement;
             if (logFont != null)
@@ -907,6 +915,7 @@ namespace CommStudio
             }
 
             logFont = replacement;
+            if (mqttWorkspace != null) mqttWorkspace.SetFontSizes(logFontSize, settings.CommandFontSize, settings.MqttInfoFontSize, settings.InterfaceFontSize);
         }
 
         private void SetDarkMode(bool darkMode)
@@ -952,7 +961,9 @@ namespace CommStudio
                 row.ApplyTheme(isDarkMode);
             }
 
-            themeButton.Text = isDarkMode ? "Light mode" : "Dark mode";
+            themeButton.Image = isDarkMode ? lightModeIcon : darkModeIcon;
+            themeButton.AccessibleName = isDarkMode ? "Switch to light mode" : "Switch to dark mode";
+            themeToolTip.SetToolTip(themeButton, themeButton.AccessibleName);
             themeButton.BackColor = isDarkMode
                 ? Color.FromArgb(72, 72, 72)
                 : Color.FromArgb(224, 224, 224);

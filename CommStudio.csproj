@@ -39,6 +39,7 @@
   <ItemGroup>
     <Compile Include="AssemblyInfo.cs" />
     <Compile Include="ApplicationMenu.cs" />
+    <Compile Include="FontSettings.cs" />
     <Compile Include="ApplicationUpdates.cs" />
     <Compile Include="UpdateService.cs" />
     <Compile Include="UpdateForm.cs" />
@@ -70,6 +71,8 @@
     <None Include="assets\CommStudio.ico" />
     <EmbeddedResource Include="assets\CommStudio.ico"><LogicalName>CommStudio.Icon</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="assets\CommStudio.png"><LogicalName>CommStudio.Logo</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="assets\icons8-day-96.png"><LogicalName>CommStudio.LightModeIcon</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="assets\icons8-dark-mode-100.png"><LogicalName>CommStudio.DarkModeIcon</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="vendor\MQTTnet\MQTTnet.dll"><LogicalName>CommStudio.MQTTnet.dll</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="vendor\MQTTnet\LICENSE.txt"><LogicalName>CommStudio.MQTTnet.LICENSE.txt</LogicalName></EmbeddedResource>
   </ItemGroup>

@@ -13,6 +13,7 @@ namespace CommStudio
         private readonly TableLayoutPanel layout;
         private bool sendEnabled;
         private bool isDarkMode;
+        private Font editorFont;
 
         public event EventHandler SendRequested;
         public event EventHandler RemoveRequested;
@@ -31,6 +32,7 @@ namespace CommStudio
 
         public CommandRowControl()
         {
+            Font = new Font("Segoe UI", 9F);
             Height = 48;
             MinimumSize = new Size(440, 48);
             Margin = new Padding(0, 0, 0, 7);
@@ -52,7 +54,8 @@ namespace CommStudio
             commandTextBox.Multiline = true;
             commandTextBox.AcceptsReturn = true;
             commandTextBox.ScrollBars = ScrollBars.Vertical;
-            commandTextBox.Font = new Font("Consolas", 10F);
+            editorFont = new Font("Consolas", 10F);
+            commandTextBox.Font = editorFont;
             commandTextBox.Margin = new Padding(0, 2, 8, 2);
             commandTextBox.KeyDown += CommandTextBoxOnKeyDown;
 
@@ -81,6 +84,25 @@ namespace CommStudio
             layout.Controls.Add(sendButton, 2, 0);
             layout.Controls.Add(removeButton, 3, 0);
             Controls.Add(layout);
+        }
+
+        public void SetEditorFontSize(float size, float interfaceSize)
+        {
+            if (Math.Abs(editorFont.Size - size) > .01F)
+            {
+                Font previous = editorFont;
+                editorFont = new Font("Consolas", size);
+                commandTextBox.Font = editorFont;
+                previous.Dispose();
+            }
+            int height = Math.Max((int)Math.Ceiling(48F * interfaceSize / 9F), editorFont.Height * 2 + 8);
+            MinimumSize = new Size(MinimumSize.Width, height);
+            Height = height;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing && editorFont != null) { editorFont.Dispose(); editorFont = null; }
         }
 
         public void SetSendEnabled(bool enabled)

@@ -26,7 +26,7 @@ namespace CommStudio
             Name = "aboutForm";
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(520, 448);
+            ClientSize = new Size(520, 476);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -51,10 +51,10 @@ namespace CommStudio
             TableLayoutPanel layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, Padding = new Padding(28, 24, 28, 20),
-                ColumnCount = 1, RowCount = 6, Margin = Padding.Empty
+                ColumnCount = 1, RowCount = 7, Margin = Padding.Empty
             };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            foreach (float height in new float[] { 86, 40, 70, 126, 36 })
+            foreach (float height in new float[] { 86, 40, 70, 126, 36, 28 })
                 layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -129,6 +129,24 @@ namespace CommStudio
             credit.Controls.Add(repository, 0, 2);
             layout.Controls.Add(credit, 0, 3);
             layout.Controls.Add(MakeLabel("© 2026 Fatih Coşkun  ·  MQTT altyapısı: MQTTnet (MIT)", 8.5F, false, secondary), 0, 4);
+            LinkLabel iconsCredit = new LinkLabel
+            {
+                Name = "iconsCreditLink", Text = "Icons by https://icons8.com/", Dock = DockStyle.Fill,
+                Font = MakeFont(8.5F, false), ForeColor = secondary, LinkColor = accent,
+                ActiveLinkColor = accent, VisitedLinkColor = accent,
+                LinkBehavior = LinkBehavior.HoverUnderline, Margin = Padding.Empty
+            };
+            iconsCredit.Links.Add(9, "https://icons8.com/".Length, "https://icons8.com/");
+            iconsCredit.LinkClicked += delegate
+            {
+                try { Process.Start(new ProcessStartInfo("https://icons8.com/") { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    MessageBox.Show(this, "Bağlantı açılamadı. Tarayıcınızda şu adresi ziyaret edebilirsiniz:\n\nhttps://icons8.com/",
+                        "Icons8", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            layout.Controls.Add(iconsCredit, 0, 5);
 
             Button close = new Button
             {
@@ -140,7 +158,7 @@ namespace CommStudio
             };
             close.FlatAppearance.BorderSize = 0;
             close.FlatAppearance.MouseOverBackColor = Color.FromArgb(27, 96, 189);
-            layout.Controls.Add(close, 0, 5);
+            layout.Controls.Add(close, 0, 6);
             AcceptButton = close;
             CancelButton = close;
             Shown += delegate { close.Select(); };

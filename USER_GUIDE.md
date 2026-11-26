@@ -74,6 +74,10 @@ Press **Enter** to send a command and **Shift+Enter** to insert a line break int
 
 ## Log display
 
+Open **Menu → Yazı boyutları…** to adjust log payloads, command/Publish editors, interface text and MQTT card information independently. **Profil** loads a named combination of these four sizes and the **Tema** (Açık/Koyu) selection. The initial choices are **Standart**, **Gece** and **Büyük yazılar**; your current appearance stays unchanged until you choose **Uygula**.
+
+To create a profile, adjust the sizes/theme, enter a unique **Ad**, then choose **Yeni kaydet**. To edit or rename an existing profile, select it, change its values/name and choose **Güncelle**. **Sil** removes the selected profile while leaving the current sizes/theme in the dialog. **Uygula** saves all profile changes in `settings.json` and applies the current appearance; **İptal** discards additions, updates and deletions as well as appearance changes. Editing individual sizes or using the main window's theme toggle does not overwrite a saved profile. **Varsayılanlar** restores the four default font sizes without deleting profiles or changing the selected theme.
+
 Use the **Word wrap** checkbox beside **Copy all** and **Clear**, or the matching option in the log's right-click menu, to wrap existing and new messages to the available width. Both controls stay in sync. Turning it off immediately restores unwrapped lines and horizontal scrolling. This only changes the display; message contents and copied text keep their original line endings. The choice is remembered between sessions.
 
 - Hold **Ctrl** and use the mouse wheel over the log.

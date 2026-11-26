@@ -20,6 +20,42 @@ namespace CommStudio
         private Button deleteButton;
         private bool sessionActive;
         private List<string> newSubscriptions = new List<string>();
+        private List<string> newIgnoreRules = new List<string>();
+        private List<string> newDisabledIgnoreRules = new List<string>();
+        public string[] GetIgnoreRules()
+        {
+            MqttProfile selected = profileSelector.SelectedItem as MqttProfile;
+            return (selected == null ? newIgnoreRules : selected.IgnoreRules ?? new List<string>()).ToArray();
+        }
+        public void UpdateIgnoreRules(string[] rules)
+        { UpdateIgnoreRules(rules, GetDisabledIgnoreRules()); }
+        public string[] GetDisabledIgnoreRules()
+        {
+            MqttProfile selected = profileSelector.SelectedItem as MqttProfile;
+            return (selected == null ? newDisabledIgnoreRules : selected.DisabledIgnoreRules ?? new List<string>()).ToArray();
+        }
+        public void UpdateIgnoreRules(string[] rules, string[] disabledRules)
+        {
+            if (loadFailed) throw new InvalidOperationException("Bağlantı kayıtları okunamadığı için ignore listesi kaydedilemedi.");
+            List<string> disabled = new List<string>();
+            foreach (string rule in disabledRules)
+                if (Array.IndexOf(rules, rule) >= 0 && !disabled.Contains(rule)) disabled.Add(rule);
+            MqttProfile selected = profileSelector.SelectedItem as MqttProfile;
+            if (selected == null)
+            {
+                newIgnoreRules = new List<string>(rules);
+                newDisabledIgnoreRules = disabled;
+                return;
+            }
+            List<MqttProfile> updated = new List<MqttProfile>(profiles);
+            MqttProfile copy = selected.Copy();
+            copy.IgnoreRules = new List<string>(rules);
+            copy.DisabledIgnoreRules = disabled;
+            updated[updated.FindIndex(delegate(MqttProfile item) { return item.Id == selected.Id; })] = copy;
+            MqttProfileStore.Save(storePath, updated);
+            selected.IgnoreRules = copy.IgnoreRules;
+            selected.DisabledIgnoreRules = copy.DisabledIgnoreRules;
+        }
         public event Action ProfileChanged;
         private Panel scrollPanel;
         private string currentKey;
@@ -429,6 +465,8 @@ namespace CommStudio
             MqttProfile selected = profileSelector.SelectedItem as MqttProfile;
             MqttProfile profile = selected == null ? MqttProfile.CreateNew() : selected.Copy();
             if (selected == null) profile.Subscriptions = new List<string>(newSubscriptions);
+            if (selected == null) profile.IgnoreRules = new List<string>(newIgnoreRules);
+            if (selected == null) profile.DisabledIgnoreRules = new List<string>(newDisabledIgnoreRules);
             foreach (KeyValuePair<string, Control> field in fields)
             {
                 PropertyInfo property = typeof(MqttProfile).GetProperty(field.Key);
@@ -483,6 +521,8 @@ namespace CommStudio
             MqttProfileStore.Save(storePath, updated);
             profiles = updated;
             if (currentKey == "new") newSubscriptions.Clear();
+            if (currentKey == "new") newIgnoreRules.Clear();
+            if (currentKey == "new") newDisabledIgnoreRules.Clear();
             drafts.Remove(currentKey);
             RefreshProfiles(profile.Id);
             feedback.Text = "Bağlantı kaydedildi: " + profile.Name;

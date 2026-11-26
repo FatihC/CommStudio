@@ -20,6 +20,7 @@ namespace CommStudio
         }
         private readonly List<Token> tokens = new List<Token>();
         private int position;
+        private bool fieldsOnly;
         private MqttFilter(string query)
         {
             if (query.Length > 4096) throw new FormatException("Filtre en fazla 4096 karakter olabilir.");
@@ -50,8 +51,12 @@ namespace CommStudio
             }
         }
         public static Func<MqttLogEntry, bool> Compile(string query)
+        { return Compile(query, false); }
+        public static Func<MqttLogEntry, bool> Compile(string query, bool fieldsOnly)
         {
             MqttFilter parser = new MqttFilter(query ?? "");
+            parser.fieldsOnly = fieldsOnly;
+            if (fieldsOnly && parser.tokens.Count == 0) throw new FormatException("Bir alan koşulu girin; örnek: device.serialNumber: 111111");
             if (parser.tokens.Count == 0) return delegate { return true; };
             Func<MqttLogEntry, bool> result = parser.Or(0);
             if (parser.position != parser.tokens.Count) throw new FormatException("Beklenmeyen ifade: " + parser.tokens[parser.position].Text);
@@ -101,6 +106,7 @@ namespace CommStudio
                     return false;
                 };
             }
+            if (fieldsOnly) throw new FormatException("Serbest metin yerine alan: değer koşulu girin.");
             return delegate(MqttLogEntry e)
             { return Contains(e.Topic, term) || Contains(e.RawText, term) || Contains(e.DisplayText, term); };
         }

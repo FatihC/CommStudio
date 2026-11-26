@@ -55,7 +55,7 @@ namespace CommStudio
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100F));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104F));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94F));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40F));
             Label title = new Label { Text = "CommStudio", Dock = DockStyle.Fill,
                 Font = new Font("Segoe UI Semibold", 13F, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
             statusLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
@@ -63,7 +63,18 @@ namespace CommStudio
             connectButton.ForeColor = Color.White;
             connectButton.Font = new Font("Segoe UI", 10F);
             connectButton.Click += async delegate { await ToggleConnectionAsync(); };
-            themeButton = CreateHeaderButton("Dark mode");
+            themeButton = CreateHeaderButton("");
+            lightModeIcon = LoadThemeIcon("CommStudio.LightModeIcon");
+            darkModeIcon = LoadThemeIcon("CommStudio.DarkModeIcon");
+            themeToolTip = new ToolTip();
+            themeButton.ImageAlign = ContentAlignment.MiddleCenter;
+            themeButton.Disposed += delegate
+            {
+                themeButton.Image = null;
+                lightModeIcon.Dispose();
+                darkModeIcon.Dispose();
+                themeToolTip.Dispose();
+            };
             themeButton.Click += delegate { SetDarkMode(!isDarkMode); };
             TableLayoutPanel brand = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
                 ColumnCount = 2, RowCount = 1 };
@@ -113,6 +124,13 @@ namespace CommStudio
             layout.Controls.Add(connectionFields, 0, 1);
             card.Controls.Add(layout);
             return card;
+        }
+
+        private static Image LoadThemeIcon(string resourceName)
+        {
+            using (System.IO.Stream stream = typeof(MainForm).Assembly.GetManifestResourceStream(resourceName))
+            using (Image source = Image.FromStream(stream))
+                return new Bitmap(source, new Size(24, 24));
         }
 
         private static TableLayoutPanel CreateConnectionFields(int columns)

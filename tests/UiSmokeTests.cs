@@ -23,6 +23,7 @@ internal static class UiSmokeTests
     {
         try
         {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Assembly app = Assembly.LoadFrom(Environment.GetEnvironmentVariable("COMMSTUDIO_TEST_APP") ?? "dist\\CommStudio.exe");
             Type formType = app.GetType("CommStudio.MainForm", true);
@@ -158,7 +159,8 @@ internal static class UiSmokeTests
                 Assert(rowSendButton.ForeColor.R > 150, "disconnected Send text remains legible in dark mode");
                 FieldInfo themeButtonField = formType.GetField("themeButton", BindingFlags.Instance | BindingFlags.NonPublic);
                 Button themeButton = (Button)themeButtonField.GetValue(form);
-                Assert(themeButton.Text == "Light mode", "theme button shows the available mode");
+                Assert(themeButton.Text == "" && themeButton.Image != null && themeButton.AccessibleName == "Switch to light mode",
+                    "theme button shows an icon with an accessible action name");
                 setDarkMode.Invoke(form, new object[] { false });
                 Assert(form.BackColor.R > 200 && hostInput.BackColor.R > 200, "light mode can be restored");
                 Assert(log.BackColor.R > 240 && log.ForeColor.R < 80, "light mode uses a light log with dark text");
@@ -240,7 +242,7 @@ internal static class UiSmokeTests
         Assert(button.Visible && button.Width >= 28, "compact application menu button is visible");
         button.PerformClick();
         Application.DoEvents();
-        Assert(menu.Visible && menu.Items.Count == 2 && menu.Items[0].Name == "aboutMenuItem"
+        Assert(menu.Visible && menu.Items.Count == 3 && menu.Items[0].Name == "aboutMenuItem"
             && menu.Items[1].Name == "updateMenuItem" && menu.Items[1].Enabled,
             "hamburger opens About and update checks");
         Assert(dark ? menu.BackColor.R < 80 : menu.BackColor.R > 200, "application menu follows theme");

@@ -43,6 +43,9 @@ namespace CommStudio
         [DataMember] public string AuthenticationMethod { get; set; }
         [DataMember] public List<MqttUserProperty> UserProperties { get; set; }
         [DataMember] public List<string> Subscriptions { get; set; }
+        [DataMember] public List<string> IgnoreRules { get; set; }
+        // Missing in older profiles: all existing rules remain enabled.
+        [DataMember] public List<string> DisabledIgnoreRules { get; set; }
         [DataMember] public string WillTopic { get; set; }
         [DataMember] public int WillQos { get; set; }
         [DataMember] public bool WillRetain { get; set; }
@@ -64,6 +67,8 @@ namespace CommStudio
         {
             MqttProfile copy = (MqttProfile)MemberwiseClone();
             copy.Subscriptions = new List<string>(Subscriptions ?? new List<string>());
+            copy.IgnoreRules = new List<string>(IgnoreRules ?? new List<string>());
+            copy.DisabledIgnoreRules = new List<string>(DisabledIgnoreRules ?? new List<string>());
             copy.UserProperties = new List<MqttUserProperty>();
             if (UserProperties != null)
                 foreach (MqttUserProperty property in UserProperties)
@@ -98,6 +103,8 @@ namespace CommStudio
                         Convert.FromBase64String(profile.ProtectedPassword), null, DataProtectionScope.CurrentUser));
                 if (profile.UserProperties == null) profile.UserProperties = new List<MqttUserProperty>();
                 if (profile.Subscriptions == null) profile.Subscriptions = new List<string>();
+                if (profile.IgnoreRules == null) profile.IgnoreRules = new List<string>();
+                if (profile.DisabledIgnoreRules == null) profile.DisabledIgnoreRules = new List<string>();
             }
             return profiles;
         }

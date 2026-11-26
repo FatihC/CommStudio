@@ -56,7 +56,9 @@ History persists per connection, including filtered-out messages. **Clear** dele
 
 ## Display and local data
 
-Use **Word wrap**, draggable dividers and **Dark mode / Light mode** to adjust the workspace. For the TCP/serial log, **Ctrl+mouse wheel** or **Ctrl++ / Ctrl+-** changes font size; **Ctrl+0** resets it.
+Use **Word wrap**, draggable dividers and the **sun/moon icon** to adjust the workspace. Open **Menu → Yazı boyutları…** to independently set the sizes of log payloads, command/Publish editors, interface text and MQTT card information. The dialog includes previews and defaults; Apply saves your choices for the next launch, while Cancel leaves them unchanged. For the TCP/serial log, **Ctrl+mouse wheel** or **Ctrl++ / Ctrl+-** changes the shared log font size (also used by MQTT payloads); **Ctrl+0** resets it.
+
+The same dialog includes named **appearance profiles** combining all four font sizes with the light/dark theme. Select a profile to load its values, enter a name and choose **Yeni kaydet** to create one, **Güncelle** to update or rename the selected profile, or **Sil** to remove it. **Uygula** commits the profile list and applies the current sizes/theme; **İptal** discards all changes, including profile edits and deletions. Starter profiles are Standart, Gece and Büyük yazılar. Deleting a profile keeps the current values available for further editing.
 
 The hamburger button to the left of **CommStudio** opens the application menu. Choose **Hakkında** for the version, a short introduction, developer credit and GitHub repository. The dialog follows the current theme; **Esc**, **Enter** or **Kapat** closes it.
 

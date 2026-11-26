@@ -47,10 +47,13 @@ if (-not (Test-Path -LiteralPath $icon)) {
     /reference:"$PSScriptRoot\vendor\MQTTnet\MQTTnet.dll" `
     "/resource:$PSScriptRoot\assets\CommStudio.ico,CommStudio.Icon" `
     "/resource:$PSScriptRoot\assets\CommStudio.png,CommStudio.Logo" `
+    "/resource:$PSScriptRoot\assets\icons8-day-96.png,CommStudio.LightModeIcon" `
+    "/resource:$PSScriptRoot\assets\icons8-dark-mode-100.png,CommStudio.DarkModeIcon" `
     "/resource:$PSScriptRoot\vendor\MQTTnet\MQTTnet.dll,CommStudio.MQTTnet.dll" `
     "/resource:$PSScriptRoot\vendor\MQTTnet\LICENSE.txt,CommStudio.MQTTnet.LICENSE.txt" `
     "$assemblyInfo" `
     "$PSScriptRoot\ApplicationMenu.cs" `
+    "$PSScriptRoot\FontSettings.cs" `
     "$PSScriptRoot\ApplicationUpdates.cs" `
     "$PSScriptRoot\UpdateService.cs" `
     "$PSScriptRoot\UpdateForm.cs" `

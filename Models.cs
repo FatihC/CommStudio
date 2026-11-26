@@ -55,6 +55,33 @@ namespace CommStudio
     }
 
     [DataContract]
+    internal sealed class AppearanceProfile
+    {
+        [DataMember(Order = 1)] public string Name { get; set; }
+        [DataMember(Order = 2)] public float LogFontSize { get; set; }
+        [DataMember(Order = 3)] public float CommandFontSize { get; set; }
+        [DataMember(Order = 4)] public float InterfaceFontSize { get; set; }
+        [DataMember(Order = 5)] public float MqttInfoFontSize { get; set; }
+        [DataMember(Order = 6)] public bool IsDarkMode { get; set; }
+
+        public AppearanceProfile Clone() { return (AppearanceProfile)MemberwiseClone(); }
+        public override string ToString() { return Name; }
+
+        public static List<AppearanceProfile> CreateDefaults()
+        {
+            return new List<AppearanceProfile>
+            {
+                new AppearanceProfile { Name = "Standart", LogFontSize = 9.5F, CommandFontSize = 10F,
+                    InterfaceFontSize = 9F, MqttInfoFontSize = 9F },
+                new AppearanceProfile { Name = "Gece", LogFontSize = 9.5F, CommandFontSize = 10F,
+                    InterfaceFontSize = 9F, MqttInfoFontSize = 9F, IsDarkMode = true },
+                new AppearanceProfile { Name = "Büyük yazılar", LogFontSize = 12F, CommandFontSize = 13F,
+                    InterfaceFontSize = 11F, MqttInfoFontSize = 11F }
+            };
+        }
+    }
+
+    [DataContract]
     internal sealed class AppSettings
     {
         public AppSettings()
@@ -66,6 +93,9 @@ namespace CommStudio
             Commands = new List<CommandSetting>();
             DisplayMode = "Ascii";
             LogFontSize = 9.5F;
+            CommandFontSize = 10F;
+            InterfaceFontSize = 9F;
+            MqttInfoFontSize = 9F;
             CommandPanelHeight = 238;
             IsDarkMode = false;
             ConnectionType = "TCP";
@@ -147,5 +177,10 @@ namespace CommStudio
 
         [DataMember(Order = 26)]
         public string MqttLogFormat { get; set; }
+        [DataMember(Order = 27)] public float CommandFontSize { get; set; }
+        [DataMember(Order = 28)] public float InterfaceFontSize { get; set; }
+        [DataMember(Order = 29)] public float MqttInfoFontSize { get; set; }
+        [DataMember(Order = 30)] public List<AppearanceProfile> AppearanceProfiles { get; set; }
+        [DataMember(Order = 31)] public string SelectedAppearanceProfile { get; set; }
     }
 }

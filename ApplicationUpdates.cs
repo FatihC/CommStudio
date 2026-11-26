@@ -40,6 +40,7 @@ namespace CommStudio
                 }
                 using (UpdateForm dialog = new UpdateForm(availableUpdate, isDarkMode))
                 {
+                    ApplyDialogFonts(dialog);
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     UpdateService.PendingDirectory = dialog.PreparedDirectory;
                     // The existing close handler saves settings and awaits MQTT disconnect.
